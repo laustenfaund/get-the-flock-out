@@ -532,19 +532,30 @@
   }
 
   // ---- audio: everything is synthesized live, no audio files ---------------
-  let audioCtx = null, master, musicGain, sfxGain, sirenGain, noiseBuf;
+  let audioCtx = null, master, musicGain, sfxGain, sirenGain, noiseBuf, echoIn;
   let musicOn = true;
   try { musicOn = localStorage.getItem('flockMusic') !== 'off'; } catch (err) {}
-  const MUSIC_VOL = 0.55;
+  const MUSIC_VOL = 0.95;
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
   const music = { mode: 'off', step: 0, bar: 0, next: 0, duck: 1 };
 
   function initAudio() {
     if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
     try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) { return; }
-    master = audioCtx.createGain(); master.gain.value = 0.7; master.connect(audioCtx.destination);
+    // master bus -> compressor, so everything can sit louder without clipping
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.2;
+    comp.connect(audioCtx.destination);
+    master = audioCtx.createGain(); master.gain.value = 1.0; master.connect(comp);
     musicGain = audioCtx.createGain(); musicGain.gain.value = musicOn ? MUSIC_VOL : 0; musicGain.connect(master);
-    sfxGain = audioCtx.createGain(); sfxGain.gain.value = 0.9; sfxGain.connect(master);
+    // music echo: a filtered feedback delay that thickens leads, vibes and stabs
+    echoIn = audioCtx.createGain(); echoIn.gain.value = 1;
+    const dly = audioCtx.createDelay(1); dly.delayTime.value = 0.245;
+    const fb = audioCtx.createGain(); fb.gain.value = 0.33;
+    const dlp = audioCtx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2600;
+    const wet = audioCtx.createGain(); wet.gain.value = 0.45;
+    echoIn.connect(dly); dly.connect(dlp); dlp.connect(fb); fb.connect(dly); dlp.connect(wet); wet.connect(musicGain);
+    sfxGain = audioCtx.createGain(); sfxGain.gain.value = 2.2; sfxGain.connect(master);
     noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -572,7 +583,11 @@
       const f = audioCtx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.cutoff; f.Q.value = o.q || 0.7;
       osc.connect(f); node = f;
     }
-    node.connect(g); g.connect(o.dest || sfxGain);
+    node.connect(g);
+    let out = g;
+    if (o.pan && audioCtx.createStereoPanner) { const pn = audioCtx.createStereoPanner(); pn.pan.value = o.pan; g.connect(pn); out = pn; }
+    out.connect(o.dest || sfxGain);
+    if (o.echo && echoIn) { const eg = audioCtx.createGain(); eg.gain.value = o.echo; out.connect(eg); eg.connect(echoIn); }
     osc.start(t); osc.stop(t + dur + 0.05);
   }
   function noise(t, dur, o) {
@@ -584,6 +599,7 @@
     const g = audioCtx.createGain();
     g.gain.setValueAtTime(o.vol || 0.1, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f); f.connect(g); g.connect(o.dest || sfxGain);
+    if (o.echo && echoIn) { const eg = audioCtx.createGain(); eg.gain.value = o.echo; g.connect(eg); eg.connect(echoIn); }
     src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
   }
   function sfx(f0, f1, dur, type, vol) { if (audioCtx) tone(audioCtx.currentTime, f0, dur, { type, vol: vol || 0.08, to: f1 }); }
@@ -702,45 +718,66 @@
     if (sub === 1 || sub === 3) return;
     const off = sub === 2;
     const tt = off ? t + beat * 0.16 : t; // swing the off-beat late
+    if (s === 0) {
+      // warm pad holding the chord for the whole bar
+      SNEAK_VIBES[b].forEach((m, i) => tone(t, mtof(m - 12), beat * 4, { type: 'sawtooth', vol: 0.028, dest: M, cutoff: 700 + lvl * 250, attack: 0.25, pan: (i - 1) * 0.5, detune: i * 4 }));
+    }
     if (!off) {
-      tone(tt, mtof(SNEAK_BASS[b][bt]), beat * 0.9, { type: 'triangle', vol: 0.22, dest: M, cutoff: 900, attack: 0.01 });
-      noise(tt, 0.06, { freq: 7000, q: 0.8, vol: 0.035, dest: M });
-      if (bt === 1 || bt === 3) noise(tt, 0.2, { freq: 2200, q: 0.6, vol: 0.05, dest: M });
-      if (lvl >= 1 && bt === 0) SNEAK_VIBES[b].forEach(m => tone(tt, mtof(m), beat * 1.6, { type: 'sine', vol: 0.045, dest: M, attack: 0.01 }));
-      if (lvl >= 2 && (bt === 0 || bt === 2)) tone(tt, 70, 0.25, { type: 'sine', to: 40, vol: 0.18, dest: M });
-    } else if (bt === 1 || bt === 3) {
-      noise(tt, 0.05, { freq: 7000, q: 0.8, vol: 0.03, dest: M });
+      const bn = SNEAK_BASS[b][bt];
+      tone(tt, mtof(bn), beat * 0.9, { type: 'triangle', vol: 0.32, dest: M, cutoff: 1100, attack: 0.01 });
+      tone(tt, mtof(bn - 12), beat * 0.9, { type: 'sine', vol: 0.26, dest: M, attack: 0.01 }); // sub-bass
+      noise(tt, 0.07, { freq: 7000, q: 0.8, vol: 0.05, dest: M });
+      if (bt === 1 || bt === 3) { noise(tt, 0.22, { freq: 2200, q: 0.6, vol: 0.08, dest: M, echo: 0.15 }); tone(tt, 190, 0.07, { type: 'triangle', to: 150, vol: 0.05, dest: M }); }
+      if (bt === 0 || (lvl >= 1 && bt === 2)) tone(tt, 75, 0.22, { type: 'sine', to: 42, vol: lvl >= 2 ? 0.3 : 0.2, dest: M });
+      if (bt === 0) SNEAK_VIBES[b].forEach((m, i) => tone(tt, mtof(m), beat * 1.6, { type: 'sine', vol: lvl >= 1 ? 0.06 : 0.035, dest: M, attack: 0.01, pan: (i - 1) * 0.4, echo: 0.5 }));
+      if (lvl >= 1 && bt === 2) SNEAK_VIBES[b].forEach((m, i) => tone(tt, mtof(m), beat * 0.4, { type: 'sine', vol: 0.04, dest: M, pan: (1 - i) * 0.4, echo: 0.4 }));
+    } else {
+      noise(tt, 0.05, { freq: 7000, q: 0.8, vol: bt === 1 || bt === 3 ? 0.045 : 0.025, dest: M });
+      if (bt === 1 || bt === 3) tone(tt, 1600, 0.03, { type: 'triangle', vol: 0.03, dest: M, pan: 0.3 }); // rim click
     }
     for (const n of SNEAK_LEAD) {
       if (n[0] === b && n[1] === bt && n[2] === (off ? 1 : 0)) {
-        tone(tt, mtof(n[3] + (lvl >= 2 ? 12 : 0)), beat * n[4], { vol: lvl === 0 ? 0.03 : 0.045, dest: M, cutoff: [900, 1300, 2200][lvl] });
+        const m = mtof(n[3] + (lvl >= 2 ? 12 : 0)), v = lvl === 0 ? 0.045 : 0.06, cut = [1100, 1600, 2600][lvl];
+        tone(tt, m, beat * n[4], { vol: v, dest: M, cutoff: cut, pan: -0.15, echo: 0.55 });
+        tone(tt, m, beat * n[4], { type: 'sawtooth', vol: v * 0.5, dest: M, cutoff: cut, detune: 9, pan: 0.15 });
       }
     }
     if (lvl >= 2 && s === 0) {
-      tone(t, mtof(80), beat * 4, { type: 'sawtooth', vol: 0.014, dest: M, cutoff: 2500, attack: 0.3 });
-      tone(t, mtof(86), beat * 4, { type: 'sawtooth', vol: 0.011, dest: M, cutoff: 2500, attack: 0.3, detune: 8 });
+      tone(t, mtof(80), beat * 4, { type: 'sawtooth', vol: 0.022, dest: M, cutoff: 2500, attack: 0.3, pan: -0.5 });
+      tone(t, mtof(86), beat * 4, { type: 'sawtooth', vol: 0.018, dest: M, cutoff: 2500, attack: 0.3, detune: 8, pan: 0.5 });
     }
   }
   function chaseStep(t, step, bar, beat) {
     const s = step % 16, sub = s & 3, bt = s >> 2, lvl = chaseLevel(), c = police.length, M = musicGain;
-    const cut = Math.min(4500, 700 + c * 160);
-    if (sub === 0 || sub === 2) {
-      tone(t, mtof(CHASE_BASS[(bar % 2) * 8 + (s >> 1)]), beat * 0.45, { vol: 0.09, dest: M, cutoff: cut, q: 4 });
-      noise(t, 0.03, { type: 'highpass', freq: 7000, vol: 0.035 + Math.min(0.03, c * 0.002), dest: M });
+    const cut = Math.min(4500, 800 + c * 160);
+    if (s === 0) {
+      // power-chord pad under the riff: D, then Bb on the second bar
+      const root = bar % 2 ? 46 : 50;
+      [root, root + 7, root + 12].forEach((m, i) => tone(t, mtof(m), beat * 4, { type: 'sawtooth', vol: 0.03, dest: M, cutoff: Math.min(3000, cut), attack: 0.05, pan: (i - 1) * 0.5, detune: i * 5 }));
     }
-    if (lvl >= 2 && (sub === 1 || sub === 3)) noise(t, 0.02, { type: 'highpass', freq: 9000, vol: 0.025, dest: M });
-    if (sub === 0 && (bt === 0 || bt === 2)) tone(t, 120, 0.18, { type: 'sine', to: 42, vol: 0.32, dest: M });
-    if (s === 10) tone(t, 120, 0.18, { type: 'sine', to: 42, vol: 0.25, dest: M });
-    if (sub === 0 && (bt === 1 || bt === 3)) { noise(t, 0.14, { freq: 1800, q: 0.7, vol: 0.14, dest: M }); tone(t, 220, 0.08, { type: 'triangle', to: 160, vol: 0.06, dest: M }); }
-    if (lvl >= 2 && (s === 2 || s === 10)) [62, 65, 69].forEach(m => tone(t, mtof(m), beat * 0.3, { type: 'sawtooth', vol: 0.03, dest: M, cutoff: 2500 }));
+    if (sub === 0 || sub === 2) {
+      const bn = CHASE_BASS[(bar % 2) * 8 + (s >> 1)];
+      tone(t, mtof(bn), beat * 0.45, { vol: 0.13, dest: M, cutoff: cut, q: 4 });
+      tone(t, mtof(bn - 12), beat * 0.45, { type: 'sine', vol: 0.22, dest: M }); // sub-bass
+      noise(t, 0.03, { type: 'highpass', freq: 7000, vol: 0.05 + Math.min(0.04, c * 0.003), dest: M, pan: 0.3 });
+    }
+    if (lvl >= 2 && (sub === 1 || sub === 3)) noise(t, 0.02, { type: 'highpass', freq: 9000, vol: 0.035, dest: M, pan: -0.3 });
+    if (s === 14) noise(t, 0.12, { type: 'highpass', freq: 6000, vol: 0.05, dest: M }); // open hat
+    if (sub === 0 && (bt === 0 || bt === 2)) tone(t, 120, 0.2, { type: 'sine', to: 42, vol: 0.45, dest: M });
+    if (s === 10) tone(t, 120, 0.2, { type: 'sine', to: 42, vol: 0.35, dest: M });
+    if (sub === 0 && (bt === 1 || bt === 3)) {
+      noise(t, 0.16, { freq: 1800, q: 0.7, vol: 0.2, dest: M, echo: 0.2 });
+      tone(t, 220, 0.1, { type: 'triangle', to: 150, vol: 0.12, dest: M });
+    }
+    if (lvl >= 2 && (s === 2 || s === 10)) [62, 65, 69].forEach((m, i) => tone(t, mtof(m), beat * 0.3, { type: 'sawtooth', vol: 0.045, dest: M, cutoff: 2800, pan: (i - 1) * 0.4, echo: 0.4 }));
     if (lvl >= 3) {
       const arp = [74, 77, 81, 77, 74, 76, 79, 76];
-      tone(t, mtof(arp[s % 8] + (bar % 2 ? -2 : 0)), beat * 0.22, { vol: 0.028, dest: M, cutoff: 3500 });
+      tone(t, mtof(arp[s % 8] + (bar % 2 ? -2 : 0)), beat * 0.22, { vol: 0.04, dest: M, cutoff: 3800, echo: 0.35, pan: Math.sin(s) * 0.4 });
     }
     if (lvl >= 4) {
-      if (s === 0) tone(t, mtof(86), beat * 2, { type: 'sawtooth', to: mtof(80), vol: 0.03, dest: M, cutoff: 3000 });
-      if (s === 8) tone(t, mtof(80), beat * 2, { type: 'sawtooth', to: mtof(86), vol: 0.03, dest: M, cutoff: 3000 });
-      if (s >= 12) tone(t, 120, 0.12, { type: 'sine', to: 42, vol: 0.2, dest: M });
+      if (s === 0) tone(t, mtof(86), beat * 2, { type: 'sawtooth', to: mtof(80), vol: 0.045, dest: M, cutoff: 3200, echo: 0.3 });
+      if (s === 8) tone(t, mtof(80), beat * 2, { type: 'sawtooth', to: mtof(86), vol: 0.045, dest: M, cutoff: 3200, echo: 0.3 });
+      if (s >= 12) tone(t, 120, 0.12, { type: 'sine', to: 42, vol: 0.3, dest: M });
     }
   }
 

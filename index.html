@@ -566,6 +566,16 @@
     siren.connect(sirenGain); sirenGain.connect(sfxGain); siren.start(); lfo.start();
     music.next = audioCtx.currentTime + 0.1;
     setInterval(scheduleMusic, 25);
+    audioCtx.onstatechange = () => { if (audioCtx.state !== 'running' && document.visibilityState === 'visible') wakeAudio(); };
+    ['keydown', 'pointerdown', 'focus'].forEach(ev => window.addEventListener(ev, wakeAudio, true));
+    document.addEventListener('visibilitychange', wakeAudio);
+  }
+  // Browsers can pause audio (sleep, headphones plugged/unplugged, tab
+  // switches). Resume it on the next input or when the page is visible again.
+  function wakeAudio() {
+    if (!audioCtx || audioCtx.state === 'running' || audioCtx.state === 'closed') return;
+    if (document.visibilityState !== 'visible') return;
+    audioCtx.resume().then(() => { music.next = audioCtx.currentTime + 0.05; }).catch(() => {});
   }
   function tone(t, freq, dur, o) {
     o = o || {};
@@ -655,7 +665,11 @@
       [98, 101, 105, 110].forEach((m, i) => tone(t + 0.5 + i * 0.06, mtof(m), 0.25, { type: 'sine', vol: 0.03 }));
     },
   };
-  function play(name) { if (audioCtx && SFX[name]) SFX[name](audioCtx.currentTime); }
+  function play(name) {
+    if (!audioCtx || !SFX[name]) return;
+    wakeAudio();
+    try { SFX[name](audioCtx.currentTime); } catch (err) { /* never let a sound break the game */ }
+  }
 
   function setSiren(on) {
     if (!sirenGain) return;
@@ -704,8 +718,10 @@
       }
       const bpm = music.mode === 'chase' ? (chaseLevel() >= 4 ? 168 : 150) : 92;
       const beat = 60 / bpm;
-      if (music.mode === 'sneak') sneakStep(music.next, music.step, music.bar, beat);
-      else if (music.mode === 'chase') chaseStep(music.next, music.step, music.bar, beat);
+      try {
+        if (music.mode === 'sneak') sneakStep(music.next, music.step, music.bar, beat);
+        else if (music.mode === 'chase') chaseStep(music.next, music.step, music.bar, beat);
+      } catch (err) { /* skip this note, keep the loop alive */ }
       music.step++;
       if (music.step % 16 === 0) music.bar++;
       music.next += beat / 4;

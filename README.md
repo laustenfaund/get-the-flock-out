@@ -1,4 +1,4 @@
-# Get the Flock Out of Here
+# GET THE FLOCK OUT
 
 A 16-bit-style stealth game. Sneak through a night-time city, stay out of the surveillance cameras' view, and take every camera down before the police close in.
 

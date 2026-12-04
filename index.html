@@ -421,7 +421,7 @@
   const CLOAK_DURATION = 10;
   const CLOAK_COOLDOWN = 20;
 
-  let cameras, vehicles, police, player, tools, equippedIndex, cloak, exposure, manhunt, gameState, interact, pickups, toastTimer;
+  let cameras, vehicles, police, player, tools, equippedIndex, cloak, exposure, manhunt, gameState, interact, toastTimer;
   let depth, totalDisabled, policeCount, blockSize = 280;
   const particles = [];
   let projectiles = [], decals = [], trans = null, policeCars = [], unlockFx = null, donut = null, leaving = [];
@@ -453,7 +453,6 @@
     donut = null; leaving = [];
     gameState = 'playing';
     interact = { target: null, holding: false };
-    pickups = [];
     particles.length = 0;
     projectiles = []; decals = []; policeCars = []; unlockFx = null;
     toastTimer = 0;
@@ -725,7 +724,6 @@
     { name: 'Aeolian',    iv: [0, 2, 3, 5, 7, 8, 10] },
     { name: 'Locrian',    iv: [0, 1, 3, 5, 6, 8, 10] },
   ];
-  const KEY_NAMES = ['D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B', 'C', 'D♭'];
   const PROG = [0, 3, 1, 4];
   const LEAD_DEG = [ // [bar, beat, offbeat, scale degree, length in beats]
     [0, 1, 1, 0, 0.3], [0, 2, 0, 1, 0.3], [0, 2, 1, 2, 0.3], [0, 3, 0, 4, 0.8],
@@ -1528,7 +1526,6 @@
     }
     donutG.putImageData(donutImg, 0, 0);
   }
-  const SPARKLE = sprite(['..Y..', '.YWY.', 'YWWWY', '.YWY.', '..Y..'], { Y: '#59e08a', W: '#eaffef' });
 
   // Dither patterns: the 16-bit way of drawing light and transparency.
   function dither(col, dense) {
@@ -2016,13 +2013,6 @@
     if (trans && trans.phase === 'out') teleBeam(A(player.x), A(player.y), trans.t / T_OUT);
     if (trans && trans.phase === 'in') teleBeam(A(player.x), A(player.y), trans.t / T_IN);
 
-    // tool pickup sparkles
-    for (let i = pickups.length - 1; i >= 0; i--) {
-      const pk = pickups[i];
-      pk.t += dt;
-      if (Math.floor(pk.t * 12) % 2 === 0) ctx.drawImage(SPARKLE, A(pk.x) - 2, Math.round(A(pk.y) - pk.t * 18) - 2);
-      if (pk.t > 0.9) pickups.splice(i, 1);
-    }
 
     // item-get: world pauses, screen dims, player holds the new item up
     if (unlockFx) {

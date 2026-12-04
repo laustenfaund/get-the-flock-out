@@ -48,4 +48,4 @@ Ranged shots need a clear line: buildings block them.
 
 ## About
 
-Designed by laustenfaund and built with Claude. Everything (graphics, music and sound) is generated in the browser from one HTML file, with no image or audio files.
+Designed by laustenfaund and built with Claude. Rules, numbers and design decisions are in [DESIGN.md](DESIGN.md). Everything (graphics, music and sound) is generated in the browser from one HTML file, with no image or audio files.

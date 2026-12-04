@@ -122,8 +122,11 @@
   #prompt, #toast { pointer-events: none; }
   canvas.aiming { cursor: none; }
   #prompt kbd { background: var(--warn); color: #000; border-color: #000; }
-  .chanTrack { width: 100px; height: 10px; background: #000; border: 2px solid var(--ink); overflow: hidden; }
-  #chanFill { height: 100%; width: 0%; background: var(--warn); }
+  .chanTrack { display: inline-block; vertical-align: middle; width: 100px; height: 10px; background: #000; border: 2px solid var(--ink); overflow: hidden; }
+  #chanFill { display: block; height: 100%; width: 0%; background: var(--warn); }
+  #pNorm { display: inline-flex; align-items: center; gap: 8px; }
+  #pNorm[hidden], #pLock[hidden] { display: none; }
+  #pLock { color: #ff8a80; }
   #toast {
     position: absolute; top: 44px; left: 50%; transform: translateX(-50%);
     padding: 10px 16px; font-size: 9px; display: none; z-index: 4; color: var(--warn);
@@ -184,7 +187,7 @@
       </div>
     </div>
     <div id="toast" class="menu"></div>
-    <div id="prompt" class="menu">hold <kbd>E</kbd> disable <div class="chanTrack"><div id="chanFill"></div></div></div>
+    <div id="prompt" class="menu"><span id="pLock" hidden>LOGGED: LOCKED UNTIL LOGS CLEAR</span><span id="pNorm">hold <kbd>E</kbd> disable <span class="chanTrack"><span id="chanFill"></span></span></span></div>
     <div id="backpack" class="menu">
       <div class="bpHead"><h3>BACKPACK<br>click or press number</h3><button id="bpClose" aria-label="Close backpack">×</button></div>
       <div id="slots"></div>
@@ -222,6 +225,7 @@
   const cloakStateEl = document.getElementById('cloakState');
   const promptEl = document.getElementById('prompt');
   const chanFill = document.getElementById('chanFill');
+  const pLock = document.getElementById('pLock'), pNorm = document.getElementById('pNorm');
   const toastEl = document.getElementById('toast');
   const backpackEl = document.getElementById('backpack');
   const slotsEl = document.getElementById('slots');
@@ -408,6 +412,8 @@
   const UNLOCKS = ['Multi-tool', 'Bolt Cutters', 'Slingshot', 'Egg Chicken', 'Ray Gun', 'Cloak'];
   const GRACE_TIME = 2;
   const TOTAL_BLOCKS = 42;
+  const LOG_COOL_TIME = 15;   // seconds out of every camera's view to clear 1-2 logs
+  const DONUT_SPEED = 170;
   const UNLOCK_TIME = 1.8;
   const newTool = (def) => ({ ...def, cool: 0, coolMax: 0, shots: 0 });
   const EXPOSURE_THRESHOLD = 3;
@@ -418,7 +424,7 @@
   let cameras, vehicles, police, player, tools, equippedIndex, cloak, exposure, manhunt, gameState, interact, pickups, toastTimer;
   let depth, totalDisabled, policeCount, blockSize = 280;
   const particles = [];
-  let projectiles = [], decals = [], trans = null, policeCars = [], unlockFx = null;
+  let projectiles = [], decals = [], trans = null, policeCars = [], unlockFx = null, donut = null, leaving = [];
   const mouse = { x: 0, y: 0, over: false };
 
   function resetGame() {
@@ -443,7 +449,8 @@
     player = { x: level.playerStart.x, y: level.playerStart.y, r: 9, speed: 150, dir: 'up', moving: false, anim: 0, dead: false, grace: GRACE_TIME };
     if (cloak.active) { cloak.active = false; cloak.cooldown = 0; equippedIndex = cloak.prev; }
     exposure = { count: 0 };
-    manhunt = { active: false, sinceSeen: 0, swarm: false, reinf: 0 };
+    manhunt = { active: false, sinceSeen: 0, swarm: false, reinf: 0, cool: 0 };
+    donut = null; leaving = [];
     gameState = 'playing';
     interact = { target: null, holding: false };
     pickups = [];
@@ -639,6 +646,12 @@
     eggReady: (t) => { tone(t, 900, 0.05, { to: 1200, vol: 0.045, cutoff: 3000 }); tone(t + 0.09, 1000, 0.06, { to: 1400, vol: 0.045, cutoff: 3000 }); },
     camDown: (t) => { tone(t, 900, 0.35, { type: 'sawtooth', to: 110, vol: 0.05 }); for (let i = 0; i < 5; i++) noise(t + i * 0.045, 0.02, { type: 'highpass', freq: 4000, vol: 0.12 }); },
     read: (t) => { tone(t, 1480, 0.07, { vol: 0.035, cutoff: 4000 }); tone(t + 0.09, 1480, 0.07, { vol: 0.035, cutoff: 4000 }); },
+    locked: (t) => { tone(t, 150, 0.12, { vol: 0.06, cutoff: 900 }); tone(t + 0.13, 120, 0.15, { vol: 0.06, cutoff: 900 }); },
+    logsClear: (t) => { [74, 79, 83, 86].forEach((m, i) => tone(t + i * 0.07, mtof(m), 0.18, { type: 'sine', vol: 0.06 })); },
+    donut: (t) => {
+      [72, 76, 79, 84, 79, 84].forEach((m, i) => tone(t + i * 0.11, mtof(m), 0.14, { type: 'triangle', vol: 0.07 }));
+      tone(t + 0.7, 300, 0.35, { type: 'sine', to: 900, vol: 0.05 });
+    },
     teleIn: (t) => { tone(t, 1400, 0.5, { type: 'sine', to: 300, vol: 0.06 }); },
     clear: (t) => {
       [62, 66, 69, 73].forEach((m, i) => tone(t + i * 0.09, mtof(m), 0.2, { vol: 0.06, cutoff: 3000 }));
@@ -1004,7 +1017,9 @@
         for (const cam of cameras) {
           if (cam.disabled) continue;
           if (distToSeg(pr.x, pr.y, cam.pole.x, cam.pole.y + 4, cam.pole.x, cam.pole.y - 34) < 10) {
-            cam.dmg += pr.dmg; cam.hitFlash = 1; impact(pr, 'cam');
+            impact(pr, 'cam');
+            if (cam.hasRead) { cam.lockFlash = 1; play('locked'); break; }
+            cam.dmg += pr.dmg; cam.hitFlash = 1;
             if (cam.dmg > 0.999) disableCamera(cam);
             break;
           }
@@ -1060,6 +1075,7 @@
   function startSwarm() {
     if (manhunt.swarm) return;
     manhunt.active = true; manhunt.swarm = true; manhunt.sinceSeen = 0; manhunt.reinf = 0;
+    police = police.concat(leaving); leaving = []; donut = null;
     const n = 20, per = 2 * (W + H);
     for (let i = 0; i < n; i++) police.push(copAtPerimeter((i / n) * per));
     manhuntBanner.textContent = 'OFFICER HIT! EVERY UNIT RESPONDING';
@@ -1086,7 +1102,7 @@
         if (t.cool === 0) { toast(`${t.name} ready`, 1.2); play(t.kind === 'ray' ? 'rayReady' : 'eggReady'); renderBackpack(); }
       }
     }
-    for (const cam of cameras) cam.hitFlash = Math.max(0, cam.hitFlash - dt * 4);
+    for (const cam of cameras) { cam.hitFlash = Math.max(0, cam.hitFlash - dt * 4); cam.lockFlash = Math.max(0, (cam.lockFlash || 0) - dt * 3); }
     updateProjectiles(dt);
     if (gameState !== 'playing') return;
 
@@ -1168,7 +1184,11 @@
     interact.target = nearest;
     const tool = tools[equippedIndex];
 
-    if (nearest && keys.has('e') && !tool.ranged) {
+    if (nearest && nearest.hasRead) {
+      interact.holding = false;
+      if (keys.has('e') && !interact.lockBuzz) { play('locked'); interact.lockBuzz = true; }
+      if (!keys.has('e')) interact.lockBuzz = false;
+    } else if (nearest && keys.has('e') && !tool.ranged) {
       interact.holding = true;
       interact.snd = (interact.snd || 0) - dt;
       if (tool.time > 0 && interact.snd <= 0) {
@@ -1189,7 +1209,15 @@
       if (nearest) nearest._chan = Math.max(0, (nearest._chan || 0) - dt * 2);
     }
 
+    // 1-2 logs and no manhunt: 15s out of every camera's view clears them
+    if (!manhunt.active && exposure.count > 0) {
+      const inView = !cloak.active && cameras.some(c => !c.disabled && pointInPolygon(player.x, player.y, c.poly));
+      manhunt.cool = inView ? 0 : manhunt.cool + dt;
+      if (manhunt.cool >= LOG_COOL_TIME) clearLogs();
+    } else manhunt.cool = 0;
+
     updatePoliceCars(dt);
+    updateDonut(dt);
     if (manhunt.swarm) {
       manhunt.reinf += dt;
       if (manhunt.reinf > 1.5 && police.length < 34) {
@@ -1218,7 +1246,7 @@
         if ((manhunt.swarm || !cloak.active) && Math.hypot(p.x - player.x, p.y - player.y) < 18) { caught(); return; }
       }
       manhunt.sinceSeen = seen ? 0 : manhunt.sinceSeen + dt;
-      if (!manhunt.swarm && manhunt.sinceSeen >= MANHUNT_FORGET_TIME) endManhunt();
+      if (!manhunt.swarm && manhunt.sinceSeen >= MANHUNT_FORGET_TIME && !donut) sendDonut();
     }
 
     updateHud();
@@ -1228,21 +1256,53 @@
     manhunt.active = true;
     manhunt.sinceSeen = 0;
     manhuntBanner.textContent = 'MANHUNT! BREAK LINE OF SIGHT';
-    police = [];
+    police = []; leaving = []; donut = null;
     const far = cameras.slice().sort((a, b) =>
       Math.hypot(b.pole.x - player.x, b.pole.y - player.y) - Math.hypot(a.pole.x - player.x, a.pole.y - player.y));
     for (let i = 0; i < policeCount; i++) dispatchCar(far[i % far.length], i * 0.5);
     manhuntBanner.classList.add('show');
     setSiren(true);
   }
+  function clearLogs() {
+    for (const cam of cameras) { cam.hasRead = false; cam.lockFlash = 0; }
+    exposure.count = 0;
+    manhunt.cool = 0;
+    toast('Logs Cleared', 1.8);
+    play('logsClear');
+  }
+  // The police lost you: a pink frosted donut rolls along the top street.
+  // Officers keep hunting until it passes the middle, then follow it away.
+  function sendDonut() {
+    const road = H_ROADS[0];
+    donut = { x: W + 40, y: road.y + road.w / 2 - 8, rot: 0, passed: false };
+    play('donut');
+  }
+  function updateDonut(dt) {
+    if (donut) {
+      donut.x -= DONUT_SPEED * dt;
+      donut.rot -= (DONUT_SPEED * dt) / 28; // rolling left: radius 28 world units
+      if (!donut.passed && donut.x < W / 2) { donut.passed = true; endManhunt(); }
+      if (donut.x < -120 && leaving.length === 0) donut = null;
+    }
+    for (const p of leaving) {
+      const tx = donut ? donut.x + 34 : -200, ty = donut ? donut.y + 6 : p.y;
+      const dx = tx - p.x, dy = ty - p.y, dist = Math.hypot(dx, dy);
+      if (dist > 3) {
+        p.x += (dx / dist) * 190 * dt; p.y += (dy / dist) * 190 * dt;
+        p.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+        p.moving = true; p.anim = (p.anim || 0) + dt;
+      } else p.moving = false;
+    }
+    leaving = leaving.filter(p => p.x > -60);
+  }
   function endManhunt() {
     manhunt.active = false;
+    leaving = leaving.concat(police);
     police = [];
-    for (const cam of cameras) cam.hasRead = false;
-    exposure.count = 0;
+    for (const c of policeCars) if (c.phase !== 'leave') c.phase = 'leave';
+    clearLogs();
     manhuntBanner.classList.remove('show');
     setSiren(false);
-    toast('Investigation stood down');
   }
 
   function busted() {
@@ -1324,7 +1384,7 @@
   function updateHud() {
     expFill.style.width = (exposure.count / EXPOSURE_THRESHOLD * 100).toFixed(0) + '%';
     expFill.style.backgroundColor = exposure.count >= EXPOSURE_THRESHOLD ? 'var(--danger)' : exposure.count > 0 ? 'var(--warn)' : 'var(--accent)';
-    statusEl.textContent = manhunt.active ? 'MANHUNT' : exposure.count > 0 ? 'flagged' : 'clear';
+    statusEl.textContent = manhunt.active ? 'MANHUNT' : exposure.count > 0 ? `flagged ${Math.ceil(LOG_COOL_TIME - manhunt.cool)}s` : 'clear';
     statusEl.style.color = manhunt.active ? 'var(--danger)' : exposure.count > 0 ? 'var(--warn)' : 'var(--accent)';
     const left = cameras.filter(c => !c.disabled).length;
     camCountEl.textContent = `cameras: ${cameras.length - left} / ${cameras.length}`;
@@ -1332,7 +1392,9 @@
     cloakStateEl.textContent = !cloak.unlocked ? '' : cloak.active ? `cloaked ${cloak.timeLeft.toFixed(1)}s` : cloak.cooldown > 0 ? `cloak ${cloak.cooldown.toFixed(0)}s` : 'cloak (Q)';
 
     canvas.classList.toggle('aiming', !!tools[equippedIndex].ranged && gameState === 'playing');
-    if (interact.target && gameState === 'playing' && !tools[equippedIndex].ranged) {
+    const locked = !!(interact.target && interact.target.hasRead);
+    pLock.hidden = !locked; pNorm.hidden = locked;
+    if (interact.target && gameState === 'playing' && (locked || !tools[equippedIndex].ranged)) {
       promptEl.classList.add('show');
       const tt = tools[equippedIndex].time;
       chanFill.style.width = (tt ? Math.min(1, (interact.target._chan || 0) / tt) * 100 : 0).toFixed(0) + '%';
@@ -1441,6 +1503,31 @@
       C: '#f2f2f2', c: '#1b1d22', r: f ? '#3a5bff' : '#ff3b30', b: f ? '#ff3b30' : '#3a5bff' });
     return { r, l: flipX(r), d: rot(r, true), u: rot(r, false) };
   });
+  // Donut: 28px tall (twice a character), drawn per frame so it can roll.
+  const DONUT_R = 14, donutCv = cv(DONUT_R * 2 + 2, DONUT_R * 2 + 2), donutG = donutCv.getContext('2d');
+  const donutImg = donutG.createImageData(donutCv.width, donutCv.height);
+  const SPRINKLES = Array.from({ length: 14 }, (_, i) => ({ a: i * 2.39996, r: 6.5 + (i % 4) * 1.1, c: ['#ffffff', '#59e0ff', '#ffd84a', '#7fff8a', '#b98cff'][i % 5] }));
+  function paintDonut(rot) {
+    const d = donutImg.data, w = donutCv.width, c = DONUT_R + 0.5;
+    d.fill(0);
+    const put = (x, y, hex) => { const o = (y * w + x) * 4, k = rgb(hex); d[o] = k[0]; d[o + 1] = k[1]; d[o + 2] = k[2]; d[o + 3] = 255; };
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+      const dx = x - c, dy = y - c, r = Math.hypot(dx, dy), th = Math.atan2(dy, dx) - rot;
+      if (r > DONUT_R + 0.5 || r < 3.5) continue;
+      const frostEdge = 11 + Math.sin(th * 7) * 1.2;
+      let col;
+      if (r > DONUT_R - 0.6 || r < 4.5) col = OUT;
+      else if (r > frostEdge) col = dy > 3 ? '#a8692e' : '#d9984f';
+      else if (r < 5.6) col = '#e86aa8';
+      else col = (dx - dy) < -6 ? '#ffc2e0' : '#ff8fc8';
+      put(x, y, col);
+    }
+    for (const sp of SPRINKLES) {
+      const a = sp.a + rot, x = Math.round(c + Math.cos(a) * sp.r - 0.5), y = Math.round(c + Math.sin(a) * sp.r - 0.5);
+      if (x >= 0 && y >= 0 && x < w - 1 && y < w) { put(x, y, sp.c); put(x + 1, y, sp.c); }
+    }
+    donutG.putImageData(donutImg, 0, 0);
+  }
   const SPARKLE = sprite(['..Y..', '.YWY.', 'YWWWY', '.YWY.', '..Y..'], { Y: '#59e08a', W: '#eaffef' });
 
   // Dither patterns: the 16-bit way of drawing light and transparency.
@@ -1779,8 +1866,17 @@
       ctx.drawImage(s, sx, sy);
     }
 
+    // the donut rolling along the top street
+    if (donut) {
+      const ax = A(donut.x), ay = A(donut.y);
+      paintDonut(donut.rot);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(ax - 10, ay + DONUT_R - 1, 21, 3);
+      ctx.drawImage(donutCv, ax - DONUT_R - 1, ay - DONUT_R - 1);
+    }
+
     // y-sorted actors: camera poles, police, player
     const actors = [];
+    for (const p of leaving) actors.push({ y: p.y, kind: 'cop', p });
     cameras.forEach((cam, idx) => actors.push({ y: cam.pole.y + 6, kind: 'cam', cam, idx }));
     for (const p of police) actors.push({ y: p.y, kind: 'cop', p });
     actors.push({ y: player.y, kind: 'player' });
@@ -1797,6 +1893,14 @@
         if (cam.disabled && Math.random() < dt * 1.2) puff(ax, ay - 12);
         if (!cam.disabled && cam.hitFlash > 0 && Math.floor(clock * 30) % 2 === 0) {
           ctx.fillStyle = '#ffffff'; ctx.fillRect(ax - 4, ay - 12, 9, 5);
+        }
+        if (!cam.disabled && cam.hasRead) {
+          // padlock: this camera logged you and can't be disabled until logs clear
+          const lx = ax - 3, ly = ay - 30 + (cam.lockFlash > 0 && Math.floor(clock * 30) % 2 ? -1 : 0);
+          ctx.fillStyle = OUT; ctx.fillRect(lx, ly, 7, 8);
+          ctx.fillStyle = '#c9ced3'; ctx.fillRect(lx + 2, ly + 1, 3, 1); ctx.fillRect(lx + 1, ly + 2, 1, 2); ctx.fillRect(lx + 5, ly + 2, 1, 2);
+          ctx.fillStyle = '#ff5a50'; ctx.fillRect(lx + 1, ly + 4, 5, 3);
+          ctx.fillStyle = OUT; ctx.fillRect(lx + 3, ly + 5, 1, 1);
         }
         if (!cam.disabled && cam.dmg > 0) {
           ctx.fillStyle = OUT; ctx.fillRect(ax - 6, ay - 23, 13, 4);

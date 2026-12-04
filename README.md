@@ -20,8 +20,9 @@ Runs in any modern desktop browser (a Chromebook works). It needs a **keyboard a
 
 ## How it plays
 
-- **Cameras** shine a fixed cone of light. Step into one and it logs you. Three logs start a **manhunt**.
-- **Police** chase you if they can see you. Break line of sight for 10 seconds and they stand down. Each new camera that logs you during a manhunt sends a squad car with another officer.
+- **Cameras** shine a fixed cone of light. Step into one and it logs you, and that camera is **locked** (padlock) until your logs clear. Three logs start a **manhunt**.
+- **One or two logs** clear on their own if you stay out of every camera's view for 15 seconds.
+- **Police** arrive by squad car and chase you if they can see you. Break line of sight for 10 seconds and a donut rolls down the top street. Once it passes the middle, the officers follow it away and your logs clear. Each new camera that logs you during a manhunt sends another squad car.
 - **Cars** drive in their lanes. Don't get hit.
 - You get **2 seconds of safety** each time you appear in a block.
 - Disable every camera to clear the block. The map then scrolls to the next section of the city, and each block gets busier.

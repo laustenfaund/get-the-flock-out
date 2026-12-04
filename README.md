@@ -25,6 +25,8 @@ Runs in any modern desktop browser (a Chromebook works). It needs a **keyboard a
 - **Cars** drive in their lanes. Don't get hit.
 - You get **2 seconds of safety** each time you appear in a block.
 - Disable every camera to clear the block. The map then scrolls to the next section of the city, and each block gets busier.
+- There are **42 blocks**. Clear the last one to get the flock out.
+- Each block's music is in its own mode: Blocks 1–7 run Ionian through Locrian in D, then the key rises a half step and the cycle repeats, ending in G.
 - **Don't shoot the police.** Hitting an officer brings every unit in the city. If they catch you, you lose everything and start over.
 
 ## Tools

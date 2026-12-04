@@ -407,6 +407,7 @@
   // Add future tools, weapons and skills to the end of this list.
   const UNLOCKS = ['Multi-tool', 'Bolt Cutters', 'Slingshot', 'Egg Chicken', 'Ray Gun', 'Cloak'];
   const GRACE_TIME = 2;
+  const TOTAL_BLOCKS = 42;
   const UNLOCK_TIME = 1.8;
   const newTool = (def) => ({ ...def, cool: 0, coolMax: 0, shots: 0 });
   const EXPOSURE_THRESHOLD = 3;
@@ -454,7 +455,7 @@
     manhuntBanner.textContent = 'MANHUNT! BREAK LINE OF SIGHT';
     backpackEl.classList.remove('show');
     const coord = spiralAt(depth);
-    blockLabelEl.textContent = `Block ${depth + 1} (${coord.x},${coord.y})`;
+    blockLabelEl.textContent = `Block ${depth + 1}/${TOTAL_BLOCKS} (${coord.x},${coord.y})`;
     buildMap(depth);
     const bm = blockMusic(depth);
     theme = buildTheme(bm.mode, bm.key);
@@ -661,6 +662,15 @@
       [0, 0.5, 1.0].forEach(d => { noise(t + d, 0.3, { type: 'lowpass', freq: 300, vol: 0.45 }); tone(t + d, 110, 0.25, { type: 'sine', to: 35, vol: 0.3 }); });
       tone(t + 1.3, mtof(26), 1.4, { type: 'sine', vol: 0.25 });
     },
+    finale: (t) => {
+      const k = 67; // ends in G, the key of the last cycle
+      [0, 4, 7, 12, 16, 19, 24].forEach((m, i) => tone(t + i * 0.09, mtof(k + m - 12), 0.22, { vol: 0.06, cutoff: 3500 }));
+      [0, 4, 7, 11, 14].forEach(m => tone(t + 0.7, mtof(k + m), 2.2, { type: 'triangle', vol: 0.05, attack: 0.02 }));
+      [0, 4, 7, 11, 14].forEach((m, i) => tone(t + 0.7, mtof(k + m - 12), 2.2, { type: 'sawtooth', vol: 0.02, cutoff: 1400, attack: 0.1, pan: (i - 2) * 0.3 }));
+      tone(t + 0.7, mtof(k - 24), 2.2, { type: 'triangle', vol: 0.25, cutoff: 800 });
+      noise(t + 0.7, 1.6, { type: 'highpass', freq: 5000, vol: 0.08 });
+      [1, 1.15, 1.3, 1.45].forEach((d, i) => tone(t + d, mtof(k + 24 + [0, 4, 7, 12][i]), 0.4, { type: 'sine', vol: 0.035 }));
+    },
     item: (t) => {
       [62, 66, 69, 74].forEach((m, i) => tone(t + i * 0.11, mtof(m), 0.16, { vol: 0.06, cutoff: 3500 }));
       [74, 78, 81, 86].forEach(m => tone(t + 0.48, mtof(m), 0.9, { type: 'triangle', vol: 0.04, attack: 0.01 }));
@@ -709,20 +719,32 @@
     [2, 0, 1, 6, 0.3], [2, 1, 0, 5, 0.3], [2, 1, 1, 4, 0.3], [2, 2, 0, 1, 0.9],
     [3, 1, 0, -1, 0.3], [3, 1, 1, 1, 0.3], [3, 2, 0, 3, 0.3], [3, 2, 1, 5, 0.3], [3, 3, 0, 4, 0.8]];
   const semi = (iv, d) => iv[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7);
-  function blockMusic(d) { return { mode: d % 7, key: Math.floor(d / 7) % 12 }; }
+  // Chase riff, also in scale degrees: bar A then bar B (8 eighth notes each).
+  const CHASE_DEG = [[0, 0, 7, 0, 6, 0, 2, 3], [0, 0, 7, 0, 4, 3, 2, 1]];
+  const CHASE_PAD = [0, 5];            // power-chord roots for bar A and bar B
+  const ARP_DEG = [0, 2, 4, 2, 0, 1, 3, 1];
+  function blockMusic(d) { return { mode: d % 7, key: Math.floor(d / 7) }; }
   function buildTheme(modeIdx, key) {
     const iv = MODES[modeIdx].iv, tonic = 62 + key;
     const P = (d) => tonic + semi(iv, d);
+    const fit = (n) => { while (n > 72 + key) n -= 12; while (n < 55 + key) n += 12; return n; };
     const bass = PROG.map((r, i) => {
       const nextRoot = P(PROG[(i + 1) % 4]) - 24;
       return [P(r) - 24, P(r + 2) - 24, P(r + 4) - 24, nextRoot + (i % 2 ? 1 : -1)];
     });
-    const vibes = PROG.map(r => [r + 2, r + 4, r + 6].map(dg => { let n = P(dg); while (n > 72 + key) n -= 12; while (n < 55 + key) n += 12; return n; }));
+    // the home chord (bar 1) is a plain triad; the other three are sevenths
+    const vibes = PROG.map((r, i) => (i === 0 ? [r, r + 2, r + 4] : [r + 2, r + 4, r + 6]).map(dg => fit(P(dg))));
     const lead = LEAD_DEG.map(n => [n[0], n[1], n[2], P(n[3]), n[4]]);
-    return { bass, vibes, lead, key };
+    const chase = {
+      bass: CHASE_DEG.flat().map(d => P(d) - 24),
+      pad: CHASE_PAD.map(r => { const o = r >= 4 ? 24 : 12; return [P(r) - o, P(r + 4) - o, P(r + 7) - o]; }),
+      stab: [P(0), P(2), P(4)],
+      arp: [ARP_DEG.map(d => P(d + 7)), ARP_DEG.map(d => P(d + 6))],
+      hi: P(14), lo: P(10),
+    };
+    return { bass, vibes, lead, key, chase };
   }
   let theme = buildTheme(0, 0);
-  const CHASE_BASS = [38, 38, 50, 38, 48, 38, 41, 44, 38, 38, 50, 38, 45, 44, 43, 41];
 
   function chaseLevel() {
     if (!manhunt || !manhunt.active) return 0;
@@ -788,20 +810,19 @@
       }
     }
     if (lvl >= 2 && s === 0) {
-      tone(t, mtof(80 + theme.key), beat * 4, { type: 'sawtooth', vol: 0.022, dest: M, cutoff: 2500, attack: 0.3, pan: -0.5 });
-      tone(t, mtof(86 + theme.key), beat * 4, { type: 'sawtooth', vol: 0.018, dest: M, cutoff: 2500, attack: 0.3, detune: 8, pan: 0.5 });
+      tone(t, mtof(theme.chase.lo), beat * 4, { type: 'sawtooth', vol: 0.022, dest: M, cutoff: 2500, attack: 0.3, pan: -0.5 });
+      tone(t, mtof(theme.chase.hi), beat * 4, { type: 'sawtooth', vol: 0.018, dest: M, cutoff: 2500, attack: 0.3, detune: 8, pan: 0.5 });
     }
   }
   function chaseStep(t, step, bar, beat) {
-    const s = step % 16, sub = s & 3, bt = s >> 2, lvl = chaseLevel(), c = police.length, M = musicGain, k = theme.key;
+    const s = step % 16, sub = s & 3, bt = s >> 2, lvl = chaseLevel(), c = police.length, M = musicGain, ch = theme.chase;
     const cut = Math.min(4500, 800 + c * 160);
     if (s === 0) {
       // power-chord pad under the riff: D, then Bb on the second bar
-      const root = (bar % 2 ? 46 : 50) + k;
-      [root, root + 7, root + 12].forEach((m, i) => tone(t, mtof(m), beat * 4, { type: 'sawtooth', vol: 0.03, dest: M, cutoff: Math.min(3000, cut), attack: 0.05, pan: (i - 1) * 0.5, detune: i * 5 }));
+      ch.pad[bar % 2].forEach((m, i) => tone(t, mtof(m), beat * 4, { type: 'sawtooth', vol: 0.03, dest: M, cutoff: Math.min(3000, cut), attack: 0.05, pan: (i - 1) * 0.5, detune: i * 5 }));
     }
     if (sub === 0 || sub === 2) {
-      const bn = CHASE_BASS[(bar % 2) * 8 + (s >> 1)] + k;
+      const bn = ch.bass[(bar % 2) * 8 + (s >> 1)];
       tone(t, mtof(bn), beat * 0.45, { vol: 0.13, dest: M, cutoff: cut, q: 4 });
       tone(t, mtof(bn - 12), beat * 0.45, { type: 'sine', vol: 0.22, dest: M }); // sub-bass
       noise(t, 0.03, { type: 'highpass', freq: 7000, vol: 0.05 + Math.min(0.04, c * 0.003), dest: M, pan: 0.3 });
@@ -814,14 +835,13 @@
       noise(t, 0.16, { freq: 1800, q: 0.7, vol: 0.2, dest: M, echo: 0.2 });
       tone(t, 220, 0.1, { type: 'triangle', to: 150, vol: 0.12, dest: M });
     }
-    if (lvl >= 2 && (s === 2 || s === 10)) [62, 65, 69].forEach((m, i) => tone(t, mtof(m + k), beat * 0.3, { type: 'sawtooth', vol: 0.045, dest: M, cutoff: 2800, pan: (i - 1) * 0.4, echo: 0.4 }));
+    if (lvl >= 2 && (s === 2 || s === 10)) ch.stab.forEach((m, i) => tone(t, mtof(m), beat * 0.3, { type: 'sawtooth', vol: 0.045, dest: M, cutoff: 2800, pan: (i - 1) * 0.4, echo: 0.4 }));
     if (lvl >= 3) {
-      const arp = [74, 77, 81, 77, 74, 76, 79, 76];
-      tone(t, mtof(arp[s % 8] + k + (bar % 2 ? -2 : 0)), beat * 0.22, { vol: 0.04, dest: M, cutoff: 3800, echo: 0.35, pan: Math.sin(s) * 0.4 });
+      tone(t, mtof(ch.arp[bar % 2][s % 8]), beat * 0.22, { vol: 0.04, dest: M, cutoff: 3800, echo: 0.35, pan: Math.sin(s) * 0.4 });
     }
     if (lvl >= 4) {
-      if (s === 0) tone(t, mtof(86 + k), beat * 2, { type: 'sawtooth', to: mtof(80 + k), vol: 0.045, dest: M, cutoff: 3200, echo: 0.3 });
-      if (s === 8) tone(t, mtof(80 + k), beat * 2, { type: 'sawtooth', to: mtof(86 + k), vol: 0.045, dest: M, cutoff: 3200, echo: 0.3 });
+      if (s === 0) tone(t, mtof(ch.hi), beat * 2, { type: 'sawtooth', to: mtof(ch.lo), vol: 0.045, dest: M, cutoff: 3200, echo: 0.3 });
+      if (s === 8) tone(t, mtof(ch.lo), beat * 2, { type: 'sawtooth', to: mtof(ch.hi), vol: 0.045, dest: M, cutoff: 3200, echo: 0.3 });
       if (s >= 12) tone(t, 120, 0.12, { type: 'sine', to: 42, vol: 0.3, dest: M });
     }
   }
@@ -1261,7 +1281,19 @@
   }
   // ---- block transition: teleport out, scroll to the next section, teleport in
   const T_OUT = 0.6, T_SCROLL = 1.2, T_IN = 0.6;
+  function finale() {
+    gameState = 'finished';
+    setSiren(false);
+    manhuntBanner.classList.remove('show');
+    promptEl.classList.remove('show');
+    overlayTitle.textContent = 'YOU GOT THE FLOCK OUT';
+    overlayText.textContent = `All ${TOTAL_BLOCKS} blocks clear. Every camera in the city is down.`;
+    overlayBtn.textContent = 'Play again';
+    overlay.classList.add('show');
+    play('finale');
+  }
   function win() {
+    if (depth + 1 >= TOTAL_BLOCKS) { finale(); return; }
     gameState = 'transition';
     setSiren(false);
     manhuntBanner.classList.remove('show');

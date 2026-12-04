@@ -400,8 +400,8 @@
     { name: 'Multi-tool',   time: 1.5 },
     { name: 'Bolt Cutters', time: 0 },
     { name: 'Slingshot',    ranged: true, kind: 'stone', rangeFrac: 0.5,  hits: 3, speed: 560 },
-    { name: 'Egg Chicken',  ranged: true, kind: 'egg',   rangeFrac: 0.75, hits: 2, speed: 380, burst: 3, rest: 10 },
-    { name: 'Ray Gun',      ranged: true, kind: 'ray',   rangeFrac: 1.0,  hits: 1, speed: 1500, recharge: 10 },
+    { name: 'Egg Chicken',  ranged: true, kind: 'egg',   rangeFrac: 0.75, hits: 2, speed: 380, burst: 3, rest: 7.5 },
+    { name: 'Ray Gun',      ranged: true, kind: 'ray',   rangeFrac: 1.0,  hits: 1, speed: 1500, recharge: 7.5 },
   ];
   // One new item per block, granted once half that block's cameras are down.
   // Add future tools, weapons and skills to the end of this list.
@@ -450,6 +450,7 @@
     particles.length = 0;
     projectiles = []; decals = []; policeCars = []; unlockFx = null;
     toastTimer = 0;
+    toastEl.classList.remove('show');
     overlay.classList.remove('show');
     manhuntBanner.classList.remove('show');
     manhuntBanner.textContent = 'MANHUNT! BREAK LINE OF SIGHT';
@@ -910,7 +911,7 @@
       const name = unlockFx.name;
       unlockFx = null;
       gameState = 'playing';
-      if (name === 'Cloak') tryActivateCloak(); // auto-wield the new skill
+      if (name === 'Cloak') toast('Press Q to cloak', 1.8);
       updateHud();
     }
   }
@@ -957,7 +958,7 @@
       play('egg');
       if (tool.shots >= tool.burst) {
         tool.shots = 0; tool.cool = tool.coolMax = tool.rest;
-        toast('Egg Chicken is worn out. Resting 10s', 1.6);
+        toast(`Egg Chicken is worn out. Resting ${tool.rest}s`, 1.6);
       }
     } else {
       play('sling');
@@ -1017,7 +1018,7 @@
   }
 
   // ---- reinforcements: a squad car drives to the camera that just logged you
-  function dispatchCar(cam) {
+  function dispatchCar(cam, delay) {
     const vertical = cam.dir.y !== 0;
     let car;
     if (vertical) {
@@ -1029,11 +1030,12 @@
       const right = cam.pole.x < W / 2, cy = road.y + road.w / 2;
       car = { axis: 'x', pos: cy + (right ? 18 : -18), cross: right ? -40 : W + 40, speed: right ? 230 : -230, stopAt: cam.pole.x + (right ? -30 : 30) };
     }
-    car.phase = 'arrive'; car.t = 0;
+    car.phase = 'arrive'; car.t = 0; car.delay = delay || 0;
     policeCars.push(car);
   }
   function updatePoliceCars(dt) {
     for (const c of policeCars) {
+      if (c.delay > 0) { c.delay -= dt; continue; }
       c.t += dt;
       if (c.phase === 'arrive') {
         const next = c.cross + c.speed * dt;
@@ -1227,13 +1229,9 @@
     manhunt.sinceSeen = 0;
     manhuntBanner.textContent = 'MANHUNT! BREAK LINE OF SIGHT';
     police = [];
-    for (let i = 0; i < policeCount; i++) {
-      const t = i / policeCount;
-      const edge = i % 4;
-      const hx = edge === 0 ? 24 : edge === 1 ? W - 24 : 16 + t * (W - 32);
-      const hy = edge === 2 ? 24 : edge === 3 ? H - 24 : 16 + t * (H - 32);
-      police.push({ x: hx, y: hy, homeX: hx, homeY: hy, hasTarget: true, lastX: player.x, lastY: player.y, dir: 'down', moving: false, anim: i * 0.07 });
-    }
+    const far = cameras.slice().sort((a, b) =>
+      Math.hypot(b.pole.x - player.x, b.pole.y - player.y) - Math.hypot(a.pole.x - player.x, a.pole.y - player.y));
+    for (let i = 0; i < policeCount; i++) dispatchCar(far[i % far.length], i * 0.5);
     manhuntBanner.classList.add('show');
     setSiren(true);
   }

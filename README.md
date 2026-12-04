@@ -39,8 +39,8 @@ You start with your Hands. Each new tool, weapon or skill unlocks once you've ta
 | 1 | Multi-tool | Hold E for 1.5s |
 | 2 | Bolt Cutters | Instant |
 | 3 | Slingshot | Click to fire. Range ½ block, 3 hits per camera, unlimited ammo |
-| 4 | Egg Chicken | Click to fire. Range ¾ block, 2 hits per camera, rests 10s after 3 eggs |
-| 5 | Ray Gun | Click to fire. Range 1 block, 1 hit per camera, recharges 10s per shot |
+| 4 | Egg Chicken | Click to fire. Range ¾ block, 2 hits per camera, rests 7.5s after 3 eggs |
+| 5 | Ray Gun | Click to fire. Range 1 block, 1 hit per camera, recharges 7.5s per shot |
 | 6 | Cloak | Press Q. 10s invisible to cameras, police and cars, Hands only while it's on |
 
 Ranged shots need a clear line: buildings block them.
